@@ -49,46 +49,46 @@ data class ArchiveMovie(
     val title: String,
     val year: String,
     val description: String,
-    val subjects: List<String>
+    val subjects: List<String>,
+    val posterUrl: String
 ) {
-    val poster: String get() = "https://archive.org/services/img/$identifier"
+    val poster: String get() = posterUrl
 }
 
 data class ArchiveMedia(val name: String, val url: String, val isSubtitle: Boolean)
 
+private const val TMDB_API_KEY = "d4d0014ba3f81c9a8365e69cdff33d8b"
+
 private suspend fun archiveSearch(query: String): List<ArchiveMovie> = withContext(Dispatchers.IO) {
-    val terms = query.trim().takeIf { it.isNotEmpty() }?.let {
-        " AND title:\"$it\""
-    } ?: ""
-    val q = "mediatype:movies AND (collection:feature_films OR collection:opensource_movies)$terms"
-    val encoded = URLEncoder.encode(q, "UTF-8")
-    val url = URL("https://archive.org/advancedsearch.php?q=$encoded&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&fl[]=subject&rows=60&page=1&sort[]=downloads+desc&output=json")
+    val endpoint = if (query.isBlank()) "movie/popular" else "search/movie"
+    val params = if (query.isBlank()) "api_key=$TMDB_API_KEY&language=bs-BA&page=1" else
+        "api_key=$TMDB_API_KEY&language=bs-BA&query=${URLEncoder.encode(query.trim(), "UTF-8")}&include_adult=false&page=1"
+    val url = URL("https://api.themoviedb.org/3/$endpoint?$params")
     val connection = (url.openConnection() as HttpURLConnection).apply {
         connectTimeout = 15000
         readTimeout = 20000
-        setRequestProperty("User-Agent", "FilmBoxBalkan/1.0")
+        setRequestProperty("Accept", "application/json")
     }
     try {
         val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        val docs = json.getJSONObject("response").getJSONArray("docs")
+        val docs = json.optJSONArray("results") ?: return@withContext emptyList()
         buildList {
             for (i in 0 until docs.length()) {
                 val item = docs.optJSONObject(i) ?: continue
-                val id = item.optString("identifier")
-                if (id.isBlank()) continue
-                val subjectValue = item.opt("subject")
-                val subjects = when (subjectValue) {
-                    is org.json.JSONArray -> (0 until subjectValue.length()).map { subjectValue.optString(it) }
-                    is String -> listOf(subjectValue)
-                    else -> emptyList()
-                }
+                val id = item.optInt("id")
+                if (id <= 0) continue
+                val posterPath = item.optString("poster_path")
+                val poster = if (posterPath.isNotBlank() && posterPath != "null")
+                    "https://image.tmdb.org/t/p/w500$posterPath"
+                    else "https://placehold.co/500x750/171B27/E8B44A?text=FilmBox"
                 add(
                     ArchiveMovie(
-                        identifier = id,
-                        title = item.optString("title", id).ifBlank { id },
-                        year = item.optString("year", "").take(4),
-                        description = item.optString("description", "").replace(Regex("<[^>]*>"), " ").take(420),
-                        subjects = subjects
+                        identifier = id.toString(),
+                        title = item.optString("title", "Nepoznat naslov"),
+                        year = item.optString("release_date", "").take(4),
+                        description = item.optString("overview", ""),
+                        subjects = emptyList(),
+                        posterUrl = poster
                     )
                 )
             }
@@ -264,7 +264,7 @@ fun FilmBoxApp() {
                         }
                         item {
                             Text(
-                                "Izvor kataloga: Internet Archive • Dostupnost i prava zavise od pojedinačnog naslova.",
+                                "Katalog i filmski podaci: TMDB. FilmBox Balkan nije povezan s TMDB-om.",
                                 color = Color.Gray, fontSize = 10.sp,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)
                             )
