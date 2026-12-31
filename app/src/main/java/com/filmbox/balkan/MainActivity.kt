@@ -203,7 +203,7 @@ fun FilmBoxApp() {
                             ) {
                                 Text("FILMBOX", color = Accent, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp)
                                 Spacer(Modifier.height(10.dp))
-                                Text("Tvoj svijet\\nfilmova.", color = Color.White, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold)
+                                Text("Tvoj svijet\nfilmova.", color = Color.White, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.height(8.dp))
                                 Text("Filmovi dostupni za gledanje na jednom mjestu.", color = Color.LightGray, fontSize = 14.sp)
                             }
