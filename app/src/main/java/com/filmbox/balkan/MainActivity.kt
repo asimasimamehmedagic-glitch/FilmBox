@@ -25,14 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.foundation.Image
 import coil.compose.AsyncImage
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -145,7 +138,6 @@ fun FilmBoxApp() {
     var loading by remember { mutableStateOf(true) }
     var detailLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var playerUrl by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     fun loadCatalog(search: String) {
@@ -171,21 +163,17 @@ fun FilmBoxApp() {
     )) {
         Surface(modifier = Modifier.fillMaxSize(), color = Ink) {
             when {
-                playerUrl != null -> {
-                    PlayerScreen(
-                        videoUrl = playerUrl!!,
-                        subtitle = null,
-                        title = selectedMovie?.title ?: "FilmBox",
-                        onBack = { playerUrl = null }
-                    )
-                }
                 selectedMovie != null -> {
                     MovieDetail(
                         movie = selectedMovie!!,
                         providers = providers,
                         loading = detailLoading,
                         onBack = { selectedMovie = null; providers = emptyList() },
-                        onPlay = { }
+                        onPlay = { provider ->
+                            if (provider.link.isNotBlank()) {
+                                // Provider links are opened from the detail screen.
+                            }
+                        }
                     )
                 }
                 else -> {
@@ -354,42 +342,5 @@ private fun MovieDetail(
                 color = Color.LightGray, fontSize = 14.sp, lineHeight = 21.sp
             )
         }
-    }
-}
-
-@Composable
-private fun PlayerScreen(videoUrl: String, subtitle: ArchiveMedia?, title: String, onBack: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val player = remember(videoUrl) {
-        ExoPlayer.Builder(context).build().apply {
-            val builder = MediaItem.Builder().setUri(Uri.parse(videoUrl))
-            if (subtitle != null) {
-                val mime = if (subtitle.name.lowercase().endsWith(".vtt")) MimeTypes.TEXT_VTT else MimeTypes.APPLICATION_SUBRIP
-                val config = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
-                    .setMimeType(mime).setLanguage("und").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
-                builder.setSubtitleConfigurations(listOf(config))
-            }
-            setMediaItem(builder.build())
-            prepare()
-            playWhenReady = true
-        }
-    }
-    DisposableEffect(player) { onDispose { player.release() } }
-    Column(Modifier.fillMaxSize().background(Color.Black)) {
-        TextButton(onClick = onBack) {
-            Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Accent)
-            Spacer(Modifier.width(8.dp))
-            Text("Nazad", color = Accent)
-        }
-        Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-        AndroidView(
-            factory = { PlayerView(it).apply { this.player = player; useController = true } },
-            update = { it.player = player },
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-        )
-        Text(
-            "Titlovi se prikazuju ako su dostupni uz izabrani video fajl.",
-            color = Color.LightGray, fontSize = 12.sp, modifier = Modifier.padding(16.dp)
-        )
     }
 }
