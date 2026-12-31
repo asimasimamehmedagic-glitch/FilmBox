@@ -25,6 +25,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.DisposableEffect
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -134,6 +140,7 @@ fun FilmBoxApp() {
     var submittedQuery by remember { mutableStateOf("") }
     var movies by remember { mutableStateOf<List<ArchiveMovie>>(emptyList()) }
     var selectedMovie by remember { mutableStateOf<ArchiveMovie?>(null) }
+    var testPlayerOpen by remember { mutableStateOf(false) }
     var providers by remember { mutableStateOf<List<WatchProvider>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var detailLoading by remember { mutableStateOf(false) }
@@ -163,6 +170,9 @@ fun FilmBoxApp() {
     )) {
         Surface(modifier = Modifier.fillMaxSize(), color = Ink) {
             when {
+                testPlayerOpen -> {
+                    TestPlayerScreen(onBack = { testPlayerOpen = false })
+                }
                 selectedMovie != null -> {
                     MovieDetail(
                         movie = selectedMovie!!,
@@ -192,6 +202,12 @@ fun FilmBoxApp() {
                                 Text("Tvoj svijet\nfilmova.", color = Color.White, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.height(8.dp))
                                 Text("Filmovi dostupni za gledanje na jednom mjestu.", color = Color.LightGray, fontSize = 14.sp)
+                                Spacer(Modifier.height(18.dp))
+                                Button(onClick = { testPlayerOpen = true }) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("TESTIRAJ VIDEO PLAYER")
+                                }
                             }
                         }
                         item {
@@ -342,5 +358,73 @@ private fun MovieDetail(
                 color = Color.LightGray, fontSize = 14.sp, lineHeight = 21.sp
             )
         }
+    }
+}
+
+
+@Composable
+private fun TestPlayerScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val player = remember {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(
+                MediaItem.fromUri(
+                    "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
+                )
+            )
+            prepare()
+            playWhenReady = false
+        }
+    }
+
+    DisposableEffect(player) {
+        onDispose { player.release() }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Ink)
+            .padding(18.dp)
+    ) {
+        TextButton(onClick = onBack) {
+            Text("← Nazad", color = Accent)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "TEST VIDEO PLAYERA",
+            color = Color.White,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Javni testni video Big Buck Bunny. Ovo služi samo za provjeru reprodukcije, kontrola i kompatibilnosti playera.",
+            color = Color.LightGray,
+            fontSize = 13.sp,
+            lineHeight = 19.sp
+        )
+        Spacer(Modifier.height(18.dp))
+        AndroidView(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(Color.Black),
+            factory = { viewContext ->
+                PlayerView(viewContext).apply {
+                    this.player = player
+                    useController = true
+                    controllerAutoShow = true
+                }
+            },
+            update = { it.player = player }
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "Ako se video pokrene i možeš ga pauzirati/premotavati, osnovni player radi. To još nije povezivanje kataloga s izvorima filmova.",
+            color = Color.Gray,
+            fontSize = 12.sp,
+            lineHeight = 18.sp
+        )
     }
 }
