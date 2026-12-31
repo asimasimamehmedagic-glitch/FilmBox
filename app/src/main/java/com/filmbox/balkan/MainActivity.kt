@@ -1,6 +1,8 @@
 package com.filmbox.balkan
 
 import android.net.Uri
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -55,7 +57,7 @@ data class ArchiveMovie(
     val poster: String get() = posterUrl
 }
 
-data class ArchiveMedia(val name: String, val url: String, val isSubtitle: Boolean)
+data class WatchProvider(val name: String, val logoUrl: String, val link: String, val type: String)
 
 private const val TMDB_API_KEY = "d4d0014ba3f81c9a8365e69cdff33d8b"
 
@@ -98,33 +100,30 @@ private suspend fun archiveSearch(query: String): List<ArchiveMovie> = withConte
     }
 }
 
-private suspend fun archiveMedia(identifier: String): List<ArchiveMedia> = withContext(Dispatchers.IO) {
-    val url = URL("https://archive.org/metadata/$identifier")
+private suspend fun watchProviders(identifier: String): List<WatchProvider> = withContext(Dispatchers.IO) {
+    val url = URL("https://api.themoviedb.org/3/movie/$identifier/watch/providers?api_key=$TMDB_API_KEY")
     val connection = (url.openConnection() as HttpURLConnection).apply {
         connectTimeout = 15000
         readTimeout = 20000
+        setRequestProperty("Accept", "application/json")
     }
     try {
         val json = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-        val files = json.optJSONArray("files") ?: return@withContext emptyList()
-        val media = mutableListOf<ArchiveMedia>()
-        for (i in 0 until files.length()) {
-            val file = files.optJSONObject(i) ?: continue
-            val name = file.optString("name")
-            val lower = name.lowercase()
-            val isSubtitle = lower.endsWith(".srt") || lower.endsWith(".vtt")
-            val isVideo = lower.endsWith(".mp4") || lower.endsWith(".m4v") || lower.endsWith(".webm")
-            if (!isSubtitle && !isVideo) continue
-            val encodedName = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-            media.add(
-                ArchiveMedia(
-                    name = name,
-                    url = "https://archive.org/download/$identifier/$encodedName",
-                    isSubtitle = isSubtitle
-                )
-            )
-        }
-        media
+        val country = json.optJSONObject("results")?.optJSONObject("BA")
+            ?: json.optJSONObject("results")?.optJSONObject("DE")
+            ?: return@withContext emptyList()
+        val link = country.optString("link", "")
+        val groups = listOf("flatrate" to "Pretplata", "rent" to "Iznajmljivanje", "buy" to "Kupovina")
+        buildList {
+            for ((key, label) in groups) {
+                val entries = country.optJSONArray(key) ?: continue
+                for (i in 0 until entries.length()) {
+                    val item = entries.optJSONObject(i) ?: continue
+                    val logo = item.optString("logo_path", "")
+                    add(WatchProvider(item.optString("provider_name"), if (logo.isBlank()) "" else "https://image.tmdb.org/t/p/w185$logo", link, label))
+                }
+            }
+        }.distinctBy { it.name }
     } finally {
         connection.disconnect()
     }
@@ -143,7 +142,7 @@ fun FilmBoxApp() {
     var submittedQuery by remember { mutableStateOf("") }
     var movies by remember { mutableStateOf<List<ArchiveMovie>>(emptyList()) }
     var selectedMovie by remember { mutableStateOf<ArchiveMovie?>(null) }
-    var media by remember { mutableStateOf<List<ArchiveMedia>>(emptyList()) }
+    var providers by remember { mutableStateOf<List<WatchProvider>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var detailLoading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -176,7 +175,7 @@ fun FilmBoxApp() {
                 playerUrl != null -> {
                     PlayerScreen(
                         videoUrl = playerUrl!!,
-                        subtitle = media.firstOrNull { it.isSubtitle },
+                        subtitle = null,
                         title = selectedMovie?.title ?: "FilmBox",
                         onBack = { playerUrl = null }
                     )
@@ -184,10 +183,10 @@ fun FilmBoxApp() {
                 selectedMovie != null -> {
                     MovieDetail(
                         movie = selectedMovie!!,
-                        media = media,
+                        providers = providers,
                         loading = detailLoading,
-                        onBack = { selectedMovie = null; media = emptyList() },
-                        onPlay = { video -> playerUrl = video.url }
+                        onBack = { selectedMovie = null; providers = emptyList() },
+                        onPlay = { }
                     )
                 }
                 else -> {
@@ -256,8 +255,8 @@ fun FilmBoxApp() {
                                 selectedMovie = movie
                                 detailLoading = true
                                 scope.launch {
-                                    try { media = archiveMedia(movie.identifier) }
-                                    catch (_: Exception) { media = emptyList() }
+                                    try { providers = watchProviders(movie.identifier) }
+                                    catch (_: Exception) { providers = emptyList() }
                                     finally { detailLoading = false }
                                 }
                             }
@@ -294,7 +293,7 @@ private fun MovieRow(movie: ArchiveMovie, onClick: () -> Unit) {
             Spacer(Modifier.height(5.dp))
             Text(listOf(movie.year, movie.subjects.firstOrNull()).filterNotNull().filter { it.isNotBlank() }.joinToString(" • "), color = Accent, fontSize = 12.sp)
             Spacer(Modifier.height(7.dp))
-            Text(movie.description.ifBlank { "Otvori detalje za dostupne video i titl datoteke." }, color = Color.LightGray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(movie.description.ifBlank { "Otvori detalje i provjeri gdje je film dostupan za gledanje." }, color = Color.LightGray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Text("›", color = Accent, fontSize = 28.sp)
     }
@@ -303,13 +302,12 @@ private fun MovieRow(movie: ArchiveMovie, onClick: () -> Unit) {
 @Composable
 private fun MovieDetail(
     movie: ArchiveMovie,
-    media: List<ArchiveMedia>,
+    providers: List<WatchProvider>,
     loading: Boolean,
     onBack: () -> Unit,
-    onPlay: (ArchiveMedia) -> Unit
+    onPlay: (WatchProvider) -> Unit
 ) {
-    val video = media.firstOrNull { !it.isSubtitle }
-    val subtitle = media.firstOrNull { it.isSubtitle }
+    val context = androidx.compose.ui.platform.LocalContext.current
     Column(Modifier.fillMaxSize().padding(22.dp)) {
         TextButton(onClick = onBack) { Text("← Nazad na katalog", color = Accent) }
         Spacer(Modifier.height(18.dp))
@@ -324,20 +322,38 @@ private fun MovieDetail(
         Spacer(Modifier.height(16.dp))
         Text(movie.description.ifBlank { "Opis nije dostupan." }, color = Color.LightGray, fontSize = 16.sp, lineHeight = 24.sp)
         Spacer(Modifier.height(20.dp))
+        Text("Gdje gledati", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
         when {
             loading -> CircularProgressIndicator(color = Accent)
-            video != null -> {
-                Button(onClick = { onPlay(video) }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("REPRODUKUJ")
+            providers.isNotEmpty() -> {
+                providers.forEach { provider ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 5.dp).background(Panel, RoundedCornerShape(12.dp))
+                            .clickable {
+                                if (provider.link.isNotBlank()) {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.link))) }
+                                }
+                            }.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (provider.logoUrl.isNotBlank()) AsyncImage(
+                            model = provider.logoUrl, contentDescription = provider.name,
+                            modifier = Modifier.size(42.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(provider.name, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(provider.type, color = Accent, fontSize = 12.sp)
+                        }
+                    }
                 }
-                Text(
-                    if (subtitle != null) "Dostupan je i titl: ${subtitle.name}" else "Za ovaj fajl nije pronađen zaseban titl.",
-                    color = Color.LightGray, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp)
-                )
+                Text("Dostupnost i ponude zavise od države i mogu se promijeniti.", color = Color.Gray, fontSize = 11.sp)
             }
-            else -> Text("Za ovaj naslov nije pronađen kompatibilan video fajl.", color = Color.LightGray)
+            else -> Text(
+                "Trenutno nema potvrđenog streaming izvora za ovaj naslov u podržanim regijama. FilmBox neće pokretati lažni video.",
+                color = Color.LightGray, fontSize = 14.sp, lineHeight = 21.sp
+            )
         }
     }
 }
